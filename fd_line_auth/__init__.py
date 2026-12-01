@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 
 __all__ = [
     "MAX_TTL_SECONDS",
+    "CustomerResolver",
     "LineTokenIdentity",
     "LineTokenRejected",
     "LineTokenSettings",
@@ -82,10 +83,25 @@ class LineTokenIdentity:
     source: str
     expires_at: int
     jti: str
+    #: Optional Logto sub, present on tokens minted by a gateway holding the
+    #: shared Logto identity. Consumers keyed on logto_sub use it; billing-side
+    #: tokens omit it and keep the sub2api-id path.
+    logto_sub: str | None = None
 
     @property
     def can_write(self) -> bool:
         return "line:write" in self.scope
+
+
+class CustomerResolver(Protocol):
+    """Resolve a billing-side subject to a line customer.
+
+    A protocol, not a DB lookup: verification stays dependency-free and the
+    caller injects the store. Returning None means "no record", never
+    auto-provision.
+    """
+
+    def resolve(self, subject: str) -> Any | None: ...
 
 
 @dataclass(frozen=True)
@@ -204,6 +220,7 @@ def verify_line_token(
     scope_value = claims.get("scope") or ""
     scope = tuple(str(scope_value).split()) if scope_value else ()
     email = claims.get("email")
+    logto_sub = claims.get("logto_sub")
     return LineTokenIdentity(
         subject=subject.strip(),
         email=str(email) if isinstance(email, str) and email else None,
@@ -211,4 +228,9 @@ def verify_line_token(
         source=source.strip(),
         expires_at=exp,
         jti=jti.strip(),
+        logto_sub=(
+            str(logto_sub).strip()
+            if isinstance(logto_sub, str) and logto_sub.strip()
+            else None
+        ),
     )

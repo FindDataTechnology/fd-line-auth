@@ -159,3 +159,14 @@ def test_settings_default_line_is_not_configurable_by_env_absence():
     s = settings_from_env({}, prefix="FD_INFO", default_line="info")
     assert s.line == "info"
     assert not s.configured
+
+
+def test_logto_sub_carried_when_present(keypair):
+    priv, pub = keypair
+    ident = verify_line_token(mint(priv, logto_sub="logto-9"), settings=settings(pub))
+    assert ident.logto_sub == "logto-9"
+
+
+def test_logto_sub_absent_is_none(keypair):
+    priv, pub = keypair
+    assert verify_line_token(mint(priv), settings=settings(pub)).logto_sub is None
