@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fd-line-auth"
+version = "0.1.0"
+description = "Offline verification of FindData per-line (gate K) tokens, shared by every line"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["PyJWT>=2.0"]
+
+[project.optional-dependencies]
+jwks = ["PyJWT[crypto]>=2.0"]
+test = ["pytest>=8", "PyJWT[crypto]>=2.0"]
+
+[tool.setuptools]
+packages = ["fd_line_auth"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
