@@ -170,3 +170,49 @@ def test_logto_sub_carried_when_present(keypair):
 def test_logto_sub_absent_is_none(keypair):
     priv, pub = keypair
     assert verify_line_token(mint(priv), settings=settings(pub)).logto_sub is None
+
+
+def test_missing_iat_rejected_even_with_long_exp(keypair):
+    """`iat` 缺失不得跳过 TTL 上限：有效签名 + 十年 exp 也必须拒（旧实现放行）。"""
+    priv, pub = keypair
+    now = int(time.time())
+    token = pyjwt.encode(
+        {
+            "iss": ISSUER,
+            "aud": "info",
+            "source": "info",
+            "sub": "cust-1",
+            "jti": "j-1",
+            "scope": "line:read",
+            "exp": now + 10 * 365 * 24 * 3600,
+        },
+        priv,
+        algorithm="RS256",
+    )
+    with pytest.raises(LineTokenRejected) as exc:
+        verify_line_token(token, settings=settings(pub))
+    assert exc.value.reason == LineTokenRejected.MISSING_CLAIM
+    assert exc.value.detail == "iat"
+
+
+def test_require_write_scope_blocks_read_identity():
+    from fd_line_auth import LineTokenIdentity, require_write_scope
+
+    read = LineTokenIdentity(
+        subject="s", email=None, scope=("line:read",), source="erp",
+        expires_at=1, jti="j", logto_sub=None,
+    )
+    with pytest.raises(LineTokenRejected) as exc:
+        require_write_scope(read)
+    assert exc.value.reason == LineTokenRejected.WRITE_SCOPE_REQUIRED
+
+
+def test_require_write_scope_allows_write_identity_and_none():
+    from fd_line_auth import LineTokenIdentity, require_write_scope
+
+    write = LineTokenIdentity(
+        subject="s", email=None, scope=("line:read", "line:write"), source="erp",
+        expires_at=1, jti="j", logto_sub=None,
+    )
+    require_write_scope(write)
+    require_write_scope(None)  # shared key / no gate

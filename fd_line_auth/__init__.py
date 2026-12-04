@@ -22,6 +22,7 @@ from typing import Any, Callable, Protocol
 __all__ = [
     "MAX_TTL_SECONDS",
     "CustomerResolver",
+    "require_write_scope",
     "LineTokenIdentity",
     "LineTokenRejected",
     "LineTokenSettings",
@@ -61,6 +62,8 @@ class LineTokenRejected(Exception):
     EXPIRED = "expired"
     TTL_TOO_LONG = "ttl_too_long"
     MISSING_CLAIM = "missing_claim"
+    #: Write tool called with a ticket that lacks ``line:write`` (read token).
+    WRITE_SCOPE_REQUIRED = "write_scope_required"
 
     def __init__(self, reason: str, detail: str = "") -> None:
         super().__init__(f"{reason}: {detail}" if detail else reason)
@@ -102,6 +105,20 @@ class CustomerResolver(Protocol):
     """
 
     def resolve(self, subject: str) -> Any | None: ...
+
+
+def require_write_scope(identity: LineTokenIdentity | None) -> None:
+    """Reject a write-tool call made with a ticket lacking ``line:write``.
+
+    ``identity is None`` means the request did not arrive on the line-ticket
+    track (shared line key / no gate / non-HTTP transport): that path is a
+    trusted line credential and is left unchanged. Only an explicitly verified
+    gate-K ticket is constrained here.
+    """
+    if identity is not None and not identity.can_write:
+        raise LineTokenRejected(
+            LineTokenRejected.WRITE_SCOPE_REQUIRED, "line:write required"
+        )
 
 
 @dataclass(frozen=True)
@@ -205,8 +222,13 @@ def verify_line_token(
     iat = claims.get("iat")
     if not isinstance(exp, int):
         raise LineTokenRejected(LineTokenRejected.MISSING_CLAIM, "exp")
+    # iat is mandatory: without it the TTL ceiling cannot be enforced. Skipping
+    # the ceiling when iat is absent let a valid-signature, 10-year-long ticket
+    # through (PyJWT does not require iat).
+    if not isinstance(iat, int):
+        raise LineTokenRejected(LineTokenRejected.MISSING_CLAIM, "iat")
 
-    if isinstance(iat, int) and exp - iat > settings.max_ttl_seconds:
+    if exp - iat > settings.max_ttl_seconds:
         raise LineTokenRejected(
             LineTokenRejected.TTL_TOO_LONG, f"{exp - iat}s > {settings.max_ttl_seconds}s"
         )
